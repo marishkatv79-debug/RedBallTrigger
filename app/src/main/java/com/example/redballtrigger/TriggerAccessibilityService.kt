@@ -17,10 +17,7 @@ class TriggerAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var triggerView: View? = null
-    private var lastTapTime = 0L
-    private var tapsRemaining = 0
     private var isRunning = false
-    private var isFirstJumpTap = true
 
     private val gamePackage = "com.FDGEntertainment.redball4.gp"
 
@@ -40,13 +37,7 @@ class TriggerAccessibilityService : AccessibilityService() {
             alpha = 0.88f
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_UP) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastTapTime < 350L) {
-                        if (!isRunning && isGameOnTop()) startSequence()
-                        lastTapTime = 0L
-                    } else {
-                        lastTapTime = now
-                    }
+                    if (!isRunning && isGameOnTop()) performJumpTap()
                 }
                 true
             }
@@ -86,20 +77,9 @@ class TriggerAccessibilityService : AccessibilityService() {
             if (isGameOnTop()) View.VISIBLE else View.GONE
     }
 
-    private fun startSequence() {
+    private fun performJumpTap() {
         if (!isGameOnTop()) return
         isRunning = true
-        // Unity mobile double-jump glitch: one ground jump, then eight taps in the air.
-        tapsRemaining = 9
-        isFirstJumpTap = true
-        performNextTap()
-    }
-
-    private fun performNextTap() {
-        if (tapsRemaining <= 0 || !isGameOnTop()) {
-            isRunning = false
-            return
-        }
 
         val metrics = resources.displayMetrics
         val x = metrics.widthPixels * 0.91f
@@ -107,23 +87,13 @@ class TriggerAccessibilityService : AccessibilityService() {
         val path = Path().apply {
             moveTo(x, y)
         }
-        // A short tap; Android/game frame scheduling may affect the actual timing.
+        // Send exactly one short tap for each single press of the RB overlay.
         val stroke = GestureDescription.StrokeDescription(path, 0, 10L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                tapsRemaining--
-                if (tapsRemaining <= 0) {
-                    isRunning = false
-                    return
-                }
-
-                // Give the ball time to leave the ground after the first tap.
-                // The remaining eight taps are sent rapidly while it is airborne.
-                val delay = if (isFirstJumpTap) 50L else 20L
-                isFirstJumpTap = false
-                handler.postDelayed({ performNextTap() }, delay)
+                isRunning = false
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
