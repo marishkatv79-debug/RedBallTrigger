@@ -18,6 +18,7 @@ class TriggerAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var triggerView: View? = null
     private var isRunning = false
+    private var pendingTaps = 0
 
     private val gamePackage = "com.FDGEntertainment.redball4.gp"
 
@@ -37,7 +38,11 @@ class TriggerAccessibilityService : AccessibilityService() {
             alpha = 0.88f
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_UP) {
-                    if (!isRunning && isGameOnTop()) performJumpTap()
+                    if (isGameOnTop()) {
+                        // One RB press adds exactly one tap; quick presses are queued.
+                        pendingTaps = (pendingTaps + 1).coerceAtMost(20)
+                        runNextTapIfNeeded()
+                    }
                 }
                 true
             }
@@ -77,8 +82,14 @@ class TriggerAccessibilityService : AccessibilityService() {
             if (isGameOnTop()) View.VISIBLE else View.GONE
     }
 
-    private fun performJumpTap() {
-        if (!isGameOnTop()) return
+    private fun runNextTapIfNeeded() {
+        if (isRunning || pendingTaps <= 0) return
+        if (!isGameOnTop()) {
+            pendingTaps = 0
+            return
+        }
+
+        pendingTaps--
         isRunning = true
 
         val metrics = resources.displayMetrics
@@ -87,25 +98,31 @@ class TriggerAccessibilityService : AccessibilityService() {
         val path = Path().apply {
             moveTo(x, y)
         }
-        // Send exactly one short tap for each single press of the RB overlay.
+        // One short tap per queued RB press. No repeating loop is scheduled.
         val stroke = GestureDescription.StrokeDescription(path, 0, 10L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 isRunning = false
+                runNextTapIfNeeded()
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 isRunning = false
+                pendingTaps = 0
             }
         }, handler)
 
-        if (!accepted) isRunning = false
+        if (!accepted) {
+            isRunning = false
+            pendingTaps = 0
+        }
     }
 
     override fun onInterrupt() {
         isRunning = false
+        pendingTaps = 0
         handler.removeCallbacksAndMessages(null)
     }
 
