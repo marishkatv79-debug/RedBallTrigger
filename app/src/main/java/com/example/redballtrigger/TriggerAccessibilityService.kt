@@ -18,7 +18,9 @@ class TriggerAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var triggerView: View? = null
     private var isRunning = false
-    private var pendingTaps = 0
+    private var pendingSequences = 0
+    private var tapsRemaining = 0
+    private var isFirstTapInSequence = true
 
     private val gamePackage = "com.FDGEntertainment.redball4.gp"
 
@@ -37,12 +39,10 @@ class TriggerAccessibilityService : AccessibilityService() {
             textSize = 13f
             alpha = 0.88f
             setOnTouchListener { _, event ->
-                if (event.action == MotionEvent.ACTION_UP) {
-                    if (isGameOnTop()) {
-                        // One RB press queues two quick taps for the double-jump input.
-                        pendingTaps = (pendingTaps + 2).coerceAtMost(20)
-                        runNextTapIfNeeded()
-                    }
+                if (event.action == MotionEvent.ACTION_UP && isGameOnTop()) {
+                    // One RB press queues one finite double-jump tap sequence.
+                    pendingSequences = (pendingSequences + 1).coerceAtMost(5)
+                    runNextTapIfNeeded()
                 }
                 true
             }
@@ -83,46 +83,64 @@ class TriggerAccessibilityService : AccessibilityService() {
     }
 
     private fun runNextTapIfNeeded() {
-        if (isRunning || pendingTaps <= 0) return
+        if (isRunning) return
         if (!isGameOnTop()) {
-            pendingTaps = 0
+            pendingSequences = 0
+            tapsRemaining = 0
             return
         }
 
-        pendingTaps--
+        if (tapsRemaining <= 0) {
+            if (pendingSequences <= 0) return
+            pendingSequences--
+            tapsRemaining = 9
+            isFirstTapInSequence = true
+        }
+
         isRunning = true
 
         val metrics = resources.displayMetrics
         val x = metrics.widthPixels * 0.91f
         val y = metrics.heightPixels * 0.78f
-        val path = Path().apply {
-            moveTo(x, y)
-        }
-        // One short tap per queued input. The second tap follows the first; no repeating loop is scheduled.
+        val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 10L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 isRunning = false
-                runNextTapIfNeeded()
+                tapsRemaining--
+                if (tapsRemaining <= 0) {
+                    // Finish this sequence; start another only if the user queued it.
+                    if (pendingSequences > 0) {
+                        handler.postDelayed({ runNextTapIfNeeded() }, 50L)
+                    }
+                    return
+                }
+
+                val delay = if (isFirstTapInSequence) 50L else 20L
+                isFirstTapInSequence = false
+                handler.postDelayed({ runNextTapIfNeeded() }, delay)
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 isRunning = false
-                pendingTaps = 0
+                pendingSequences = 0
+                tapsRemaining = 0
             }
         }, handler)
 
         if (!accepted) {
             isRunning = false
-            pendingTaps = 0
+            pendingSequences = 0
+            tapsRemaining = 0
         }
     }
 
     override fun onInterrupt() {
         isRunning = false
-        pendingTaps = 0
+        pendingSequences = 0
+        tapsRemaining = 0
         handler.removeCallbacksAndMessages(null)
     }
 
