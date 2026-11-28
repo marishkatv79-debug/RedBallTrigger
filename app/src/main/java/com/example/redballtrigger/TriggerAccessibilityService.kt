@@ -39,8 +39,8 @@ class TriggerAccessibilityService : AccessibilityService() {
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_UP) {
                     if (isGameOnTop()) {
-                        // One RB press adds exactly one tap; quick presses are queued.
-                        pendingTaps = (pendingTaps + 1).coerceAtMost(20)
+                        // One RB press queues two quick taps for the double-jump input.
+                        pendingTaps = (pendingTaps + 2).coerceAtMost(20)
                         runNextTapIfNeeded()
                     }
                 }
@@ -98,7 +98,7 @@ class TriggerAccessibilityService : AccessibilityService() {
         val path = Path().apply {
             moveTo(x, y)
         }
-        // One short tap per queued RB press. No repeating loop is scheduled.
+        // One short tap per queued input. The second tap follows the first; no repeating loop is scheduled.
         val stroke = GestureDescription.StrokeDescription(path, 0, 10L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
