@@ -104,13 +104,15 @@ class TriggerAccessibilityService : AccessibilityService() {
         val path = Path().apply {
             moveTo(x, y)
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 45)
+        // A short but non-zero press; Android dispatches the next tap after this one completes.
+        val stroke = GestureDescription.StrokeDescription(path, 0, 30L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 tapsRemaining--
-                handler.postDelayed({ performNextTap() }, 100L)
+                // No artificial delay: queue the next tap as soon as Android finishes this one.
+                handler.post { performNextTap() }
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
