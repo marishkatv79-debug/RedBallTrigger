@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Red Ball Trigger</string>
+    <string name="accessibility_description">Shows a small trigger only in Red Ball 4 and can perform repeated taps when activated.</string>
+</resources>
