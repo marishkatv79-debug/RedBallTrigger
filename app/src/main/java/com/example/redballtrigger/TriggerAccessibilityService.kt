@@ -20,6 +20,7 @@ class TriggerAccessibilityService : AccessibilityService() {
     private var lastTapTime = 0L
     private var tapsRemaining = 0
     private var isRunning = false
+    private var isFirstJumpTap = true
 
     private val gamePackage = "com.FDGEntertainment.redball4.gp"
 
@@ -88,7 +89,9 @@ class TriggerAccessibilityService : AccessibilityService() {
     private fun startSequence() {
         if (!isGameOnTop()) return
         isRunning = true
-        tapsRemaining = 10
+        // Unity mobile double-jump glitch: one ground jump, then eight taps in the air.
+        tapsRemaining = 9
+        isFirstJumpTap = true
         performNextTap()
     }
 
@@ -104,14 +107,23 @@ class TriggerAccessibilityService : AccessibilityService() {
         val path = Path().apply {
             moveTo(x, y)
         }
-        // 10 ms press duration; Android may impose additional scheduling limits.
+        // A short tap; Android/game frame scheduling may affect the actual timing.
         val stroke = GestureDescription.StrokeDescription(path, 0, 10L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 tapsRemaining--
-                handler.post { performNextTap() }
+                if (tapsRemaining <= 0) {
+                    isRunning = false
+                    return
+                }
+
+                // Give the ball time to leave the ground after the first tap.
+                // The remaining eight taps are sent rapidly while it is airborne.
+                val delay = if (isFirstJumpTap) 50L else 20L
+                isFirstJumpTap = false
+                handler.postDelayed({ performNextTap() }, delay)
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
