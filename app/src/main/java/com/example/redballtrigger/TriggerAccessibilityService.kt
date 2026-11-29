@@ -19,12 +19,14 @@ class TriggerAccessibilityService : AccessibilityService() {
     private var triggerView: View? = null
     private var isRunning = false
     private var pendingSequences = 0
+    private var foregroundPackage: String? = null
 
     private val gamePackage = "com.FDGEntertainment.redball4.gp"
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        foregroundPackage = rootInActiveWindow?.packageName?.toString()
         createTrigger()
         updateTriggerVisibility()
     }
@@ -38,7 +40,6 @@ class TriggerAccessibilityService : AccessibilityService() {
             alpha = 0.88f
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_UP && isGameOnTop()) {
-                    // One RB press queues one finite sequence: ground jump + 8 mid-air taps.
                     pendingSequences = (pendingSequences + 1).coerceAtMost(3)
                     runNextSequenceIfNeeded()
                 }
@@ -68,11 +69,28 @@ class TriggerAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        updateTriggerVisibility()
+        if (event == null) return
+
+        // Track app/window changes. The service config listens to all apps so
+        // it can receive the launcher event when Red Ball 4 is closed.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        ) {
+            event.packageName?.toString()?.let { packageName ->
+                foregroundPackage = packageName
+                if (packageName != gamePackage) {
+                    pendingSequences = 0
+                    handler.removeCallbacksAndMessages(null)
+                }
+                updateTriggerVisibility()
+            }
+        }
     }
 
     private fun isGameOnTop(): Boolean {
-        return rootInActiveWindow?.packageName?.toString() == gamePackage
+        val activePackage = foregroundPackage
+            ?: rootInActiveWindow?.packageName?.toString()
+        return activePackage == gamePackage
     }
 
     private fun updateTriggerVisibility() {
@@ -96,19 +114,8 @@ class TriggerAccessibilityService : AccessibilityService() {
         val x = metrics.widthPixels * 0.91f
         val y = metrics.heightPixels * 0.78f
 
-        // Unity mobile double-jump technique: one initial jump, then 8 separate
-        // taps while airborne. A single GestureDescription keeps the taps ordered.
-        // First mid-air tap starts 100 ms after takeoff; the rest are 60 ms apart.
         val tapStartTimes = longArrayOf(
-            0L,
-            100L,
-            160L,
-            220L,
-            280L,
-            340L,
-            400L,
-            460L,
-            520L
+            0L, 100L, 160L, 220L, 280L, 340L, 400L, 460L, 520L
         )
 
         val builder = GestureDescription.Builder()
